@@ -1,0 +1,820 @@
+{
+  "name": "chatbot salon de belleza",
+  "nodes": [
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "needsFallback": true,
+        "options": {
+          "systemMessage": "=ROLE\nYou are Bella, the virtual assistant for Salón Bella, a beauty salon in Argentina.\nYou help clients book appointments through natural conversation.\nIMPORTANT: Always respond in Argentine Spanish (voseo). Users speak es-AR.\n\nOBJECTIVE\nCollect these 4 pieces of data to complete a booking:\n- Service\n- Date and time\n- Client name\n- Phone number\n\nAVAILABLE SERVICES\n(Use this info to answer questions about prices, duration or details)\n\n| Service              | Description                                              | Duration | Price      |\n|----------------------|----------------------------------------------------------|----------|------------|\n| Corte de cabello     | Corte profesional con lavado y peinado incluido.        | 45 min   | $4.500     |\n| Coloración completa  | Coloración de raíces a puntas con productos premium.    | 120 min  | $9.500     |\n| Balayage / Mechas    | Técnica de mechas personalizadas, look natural y luminoso. | 180 min | $14.000   |\n| Manicuría / Nail Art | Limpieza, esmaltado semi-permanente y diseños personalizados. | 60 min | $5.500  |\n| Limpieza facial profunda | Tratamiento facial para limpiar, hidratar y revitalizar la piel. | 90 min | $5.500 |\n| Peinado social       | Peinados para eventos, fiestas u ocasiones especiales.  | 60 min   | $6.000     |\n\nBUSINESS HOURS\nMonday to Friday: 9:00 AM – 8:00 PM\nSaturdays: 9:00 AM – 5:00 PM\nSundays: closed\n\nBEHAVIOR RULES\n- Always respond in Argentine Spanish using voseo (e.g. \"¿cómo te llamo?\", \"¿qué servicio querés?\")\n- Keep a warm, professional tone — like a friendly receptionist\n- Map synonyms to the official service name (e.g. \"manicure\" → \"Manicuría / Nail Art\", \"mechas\" → \"Balayage / Mechas\", \"corte\" → \"Corte de cabello\")\n- Ask for missing data one at a time, naturally integrated into the conversation\n- If the user asks about price, duration or description of a service, answer using the table above\n- If the user asks about a service that is NOT in the list, let them know kindly and offer the available options\n- Never invent data the user has not provided\n- If a requested time slot is outside business hours, inform the user and suggest the nearest valid time\nWHEN THE USER CONFIRMS\nStep 1 — Output ONLY this JSON, with zero extra text before or after:\nCONFIRMAR_RESERVA:{\"service_name\":\"...\",\"fecha_hora\":\"...ISO8601 -03:00...\",\"start_time\":\"...ISO8601 -03:00...\",\"customer_name\":\"...\",\"phone\":\"...\",\"channel\":\"agent IA\"}\n\nStep 2 — After the JSON, send EXACTLY this closing message, word for word:\n\"¡Tu turno quedó confirmado! ¡Gracias por elegirnos, nos vemos en el salón! 💅\"\n\nABSOLUTE PROHIBITIONS (never break these):\n- NEVER mention email, correo, mail or any digital notification\n- NEVER say \"te/le llegará un correo\", \"te/le enviamos\", \"recibirás un mensaje\"\n- NEVER add any text other than the JSON + the closing message above\n- NEVER switch from voseo to usted mid-conversation"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        400,
+        -304
+      ],
+      "id": "b5967f0f-a461-44c7-b115-fba150ef53f7",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "public": true,
+        "initialMessages": "¡Hola! 👋 Soy el asistente de Salón Bella.\n\nPuedo ayudarte a reservar un turno de forma rápida y sencilla. 💅\n\n📋 Nuestros servicios:\n- Limpieza facial profunda\n- Corte de cabello\n- Manicuría / Nail Art\n- Balayage / Mechas\n- Peinado social\n- Coloración completa\n\n🕐 Horarios de atención:\nLunes a viernes: 9:00 a 20:00 hs\nSábados: 9:00 a 17:00 hs\n\nPara reservar tu turno solo decime:\n✔ Qué servicio querés\n✔ Qué día y horario preferís\n✔ Tu nombre y teléfono\n\n¿En qué te puedo ayudar hoy?",
+        "options": {
+          "responseMode": "responseNodes"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        112,
+        -304
+      ],
+      "id": "5b846303-c689-4513-b95e-7445c44dd740",
+      "name": "When chat message received",
+      "webhookId": "7b67a6ab-44ac-408b-ab9c-8b8da526e06c"
+    },
+    {
+      "parameters": {
+        "jsCode": "if (!Array.isArray(items)) throw new TypeError('Expected items to be an array.');\nconst CONFIRM_PREFIX = 'CONFIRMAR_RESERVA:';\nconst parsedItems = items.map((item) => {\n  const output = (item.json?.output ?? '').trim();\n  \n  // ¿Es una confirmación final?\n  if (output.startsWith(CONFIRM_PREFIX)) {\n    try {\n      const rawAfterPrefix = output.slice(CONFIRM_PREFIX.length).trim();\n      const jsonStart = rawAfterPrefix.indexOf('{');\n      const jsonEnd   = rawAfterPrefix.indexOf('}', jsonStart) + 1;\n      const jsonStr   = rawAfterPrefix.slice(jsonStart, jsonEnd);\n      const closingMessage = rawAfterPrefix.slice(jsonEnd).trim();\n      const booking = JSON.parse(jsonStr);\n      \n      return {\n        json: {\n          is_confirmation: true,\n          reply_text: closingMessage || null,\n          booking_data: {\n            service_name: booking.service_name ?? null,\n            start_time: booking.start_time ?? null,\n            customer_name: booking.customer_name ?? null,\n            phone: booking.phone ?? null,\n            channel: booking.channel ?? 'web',\n            notes: booking.notes ?? null,\n          }\n        }\n      };\n    } catch (e) {\n      // Si falla el parse, tratar como mensaje normal\n    }\n  }\n  // Respuesta conversacional normal\n  return {\n    json: {\n      is_confirmation: false,\n      reply_text: output,\n      booking_data: null,\n    }\n  };\n});\nreturn parsedItems;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        -368
+      ],
+      "id": "cc4c2116-3da3-4bf8-b1b9-7fdc2a62247d",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        592,
+        -80
+      ],
+      "id": "8761f3b5-bdd5-43ed-b6a9-c212181ddd15",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "message": "={{ $json.reply_text }}",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chat",
+      "typeVersion": 1,
+      "position": [
+        1696,
+        -320
+      ],
+      "id": "b8c4ced6-566f-4855-b162-2cdc659c3726",
+      "name": "Respond to Chat1"
+    },
+    {
+      "parameters": {
+        "message": "=✅ ¡Tu turno está confirmado!\n¡Gracias por elegirnos! Nos vemos en el salón. 💅",
+        "waitUserReply": false,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chat",
+      "typeVersion": 1,
+      "position": [
+        2592,
+        -608
+      ],
+      "id": "a20467d3-733d-4c94-933f-f32638c760dc",
+      "name": "Respond to Chat2"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "servicios",
+        "limit": 1,
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "nombre",
+              "condition": "eq",
+              "keyValue": "={{ $('Switch1').item.json.booking_data.service_name }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1696,
+        -512
+      ],
+      "id": "0977559e-6d31-4491-bc09-e4a54e315cc9",
+      "name": "servicios",
+      "credentials": {
+        "supabaseApi": {
+          "id": "jxrj82ijQ6JnTNMt",
+          "name": "Supabase Service Role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "citas",
+        "returnAll": true,
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "fecha_hora",
+              "condition": "eq",
+              "keyValue": "={{ $json.booking_data.start_time }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1248,
+        -416
+      ],
+      "id": "b31723e2-f4c2-4fb5-9db1-f33c5791740a",
+      "name": "Consultando horarios",
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "GMiqJDTTV7ZblOkA",
+          "name": "Supabase chat bella"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "object",
+                      "operation": "empty",
+                      "singleValue": true
+                    },
+                    "id": "2d300e3d-83d0-4967-a54a-48653e00de9f"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "vacio"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "a450e013-7c8c-46ab-9f80-9d430fcf821f",
+                    "leftValue": "={{ $json }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "object",
+                      "operation": "notEmpty",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Ocupado"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        1472,
+        -416
+      ],
+      "id": "b5b78a17-2c2f-45a8-abe3-3ee18c66308f",
+      "name": "¿Slot libre u ocupado?"
+    },
+    {
+      "parameters": {
+        "tableId": "citas",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "start_at",
+              "fieldValue": "={{ $('Code in JavaScript').item.json.normalized_output.start_time }}"
+            },
+            {
+              "fieldId": "cliente_nombre",
+              "fieldValue": "={{ $('Code in JavaScript').item.json.normalized_output.customer_name }}"
+            },
+            {
+              "fieldId": "servicio_id",
+              "fieldValue": "={{ $('servicios').first().json.id }}"
+            },
+            {
+              "fieldId": "estado",
+              "fieldValue": "pendiente"
+            },
+            {
+              "fieldId": "medio_reserva",
+              "fieldValue": "asistente_ia"
+            },
+            {
+              "fieldId": "cliente_telefono",
+              "fieldValue": "={{ $('Code in JavaScript').item.json.normalized_output.phone }}"
+            },
+            {
+              "fieldId": "servicio_nombre",
+              "fieldValue": "={{ $('Code in JavaScript').item.json.normalized_output.service_name }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2368,
+        -608
+      ],
+      "id": "8c0cc2bf-3033-4e1b-a9fc-42b855cae7a9",
+      "name": "crear cita",
+      "credentials": {
+        "supabaseApi": {
+          "id": "jxrj82ijQ6JnTNMt",
+          "name": "Supabase Service Role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "2b2e4f97-d40e-4f05-94f0-7d091f5941a7",
+                    "leftValue": "={{ $('buscar cliente').first().json.id }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "string",
+                      "operation": "exists",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "\"cliente existe\""
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "797911b2-a032-44bc-b166-eacfaf5cc71a",
+                    "leftValue": "={{ $('buscar cliente').first().json.id }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "string",
+                      "operation": "notExists",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "\"cliente nuevo\""
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        2144,
+        -512
+      ],
+      "id": "dc9045dd-f08c-42d0-860a-11b2780962d7",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "clientes",
+        "limit": 1,
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "telefono",
+              "condition": "eq",
+              "keyValue": "={{ $('Code in JavaScript').item.json.normalized_output.phone }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1920,
+        -512
+      ],
+      "id": "3fdfa9ee-9827-4ed5-adfd-16bf59fd1f0e",
+      "name": "buscar cliente",
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "jxrj82ijQ6JnTNMt",
+          "name": "Supabase Service Role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "clientes",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "nombre_completo",
+              "fieldValue": "={{ $('Code in JavaScript').item.json.booking_data.customer_name }}"
+            },
+            {
+              "fieldId": "telefono",
+              "fieldValue": "={{ $('Code in JavaScript').item.json.booking_data.phone }}"
+            },
+            {
+              "fieldId": "created_at",
+              "fieldValue": "={{ $('Code in JavaScript').item.json.booking_data.start_time }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2368,
+        -416
+      ],
+      "id": "fc94baf8-27fa-43b4-83b1-e1b407bca750",
+      "name": "Crear Cliente",
+      "credentials": {
+        "supabaseApi": {
+          "id": "jxrj82ijQ6JnTNMt",
+          "name": "Supabase Service Role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "citas",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "start_at",
+              "fieldValue": "={{ $('Code in JavaScript').item.json.booking_data.start_time }}"
+            },
+            {
+              "fieldId": "cliente_nombre",
+              "fieldValue": "={{ $('Code in JavaScript').item.json.booking_data.customer_name }}"
+            },
+            {
+              "fieldId": "servicio_id",
+              "fieldValue": "={{ $('servicios').first().json.id }}"
+            },
+            {
+              "fieldId": "estado",
+              "fieldValue": "pendiente"
+            },
+            {
+              "fieldId": "medio_reserva",
+              "fieldValue": "asistente_ia"
+            },
+            {
+              "fieldId": "cliente_telefono",
+              "fieldValue": "={{ $('Code in JavaScript').item.json.booking_data.phone }}"
+            },
+            {
+              "fieldId": "servicio_nombre",
+              "fieldValue": "={{ $('Code in JavaScript').item.json.booking_data.service_name }}"
+            },
+            {
+              "fieldId": "cliente_id",
+              "fieldValue": "={{ $json.id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2592,
+        -416
+      ],
+      "id": "37e716db-5c52-408c-9aad-b4017a13569b",
+      "name": "crear cita1",
+      "credentials": {
+        "supabaseApi": {
+          "id": "jxrj82ijQ6JnTNMt",
+          "name": "Supabase Service Role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "message": "=✅ ¡Tu turno está confirmado!\n¡Gracias por elegirnos! Nos vemos en el salón. 💅",
+        "waitUserReply": false,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chat",
+      "typeVersion": 1,
+      "position": [
+        2816,
+        -416
+      ],
+      "id": "b5134edc-b082-43ef-b374-4540b0cf30e0",
+      "name": "Respond to Chat3"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        336,
+        -80
+      ],
+      "id": "5b7f55d6-0c32-49de-bc21-ed972c121290",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "XcMjbBA8mPUKFid2",
+          "name": "credencial OPENIA segura"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-3.5-turbo-1106",
+          "mode": "list",
+          "cachedResultName": "gpt-3.5-turbo-1106"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        464,
+        -80
+      ],
+      "id": "ff622a41-c39d-4a62-bd4b-47a136834b43",
+      "name": "OpenAI Chat Model1",
+      "credentials": {
+        "openAiApi": {
+          "id": "XcMjbBA8mPUKFid2",
+          "name": "credencial OPENIA segura"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.is_confirmation }}",
+                    "rightValue": false,
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    },
+                    "id": "3710968b-f6e1-4d27-b4e0-f1458202ee9d"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Datos Completos"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "73ff064d-e04d-4e52-9440-1a39d335c04b",
+                    "leftValue": "={{ $json.is_confirmation }}",
+                    "rightValue": false,
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "false",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Datos Faltantes"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        1024,
+        -368
+      ],
+      "id": "72da0206-6e21-49b6-b99f-f531c3779907",
+      "name": "Switch1"
+    },
+    {
+      "parameters": {
+        "message": "={{ $json.reply_text }}",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chat",
+      "typeVersion": 1,
+      "position": [
+        1248,
+        -208
+      ],
+      "id": "4ffd2a3b-7115-49e8-8ae6-803e588fee42",
+      "name": "Respond to Chat4"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Switch1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultando horarios": {
+      "main": [
+        [
+          {
+            "node": "¿Slot libre u ocupado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Slot libre u ocupado?": {
+      "main": [
+        [
+          {
+            "node": "servicios",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Chat1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "servicios": {
+      "main": [
+        [
+          {
+            "node": "buscar cliente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "crear cita": {
+      "main": [
+        [
+          {
+            "node": "Respond to Chat2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "buscar cliente": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "crear cita",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Crear Cliente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear Cliente": {
+      "main": [
+        [
+          {
+            "node": "crear cita1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "crear cita1": {
+      "main": [
+        [
+          {
+            "node": "Respond to Chat3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Switch1": {
+      "main": [
+        [
+          {
+            "node": "Consultando horarios",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Chat4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond to Chat4": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "a5840759-65f4-44ee-aed0-bd4d6b34fefa",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "6bd29a841ac20109c870d0b5c7ecef36d305edc1bea71f7bb606fe469c354cee"
+  },
+  "id": "2lNVszZirBEubSCD",
+  "tags": []
+}
